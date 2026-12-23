@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
+import { VirtualJoystick } from '../ui/VirtualJoystick';
 
 /**
  * Player character – 64 px target size.
- * Currently a simple colored rectangle + label as placeholder.
- * Will be replaced by pipeline-generated 64 px sprites later.
+ * Supports keyboard + virtual joystick (mobile-first).
+ * Placeholder will be replaced by pipeline-generated sprite sheet.
  */
 export class Player extends Phaser.Physics.Arcade.Sprite {
-  private readonly speed = 180;
+  private readonly speed = 200;
   private cursors?: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd?: {
     up: Phaser.Input.Keyboard.Key;
@@ -15,11 +16,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     right: Phaser.Input.Keyboard.Key;
   };
 
-  // Touch / virtual joystick support (simple directional)
-  private touchDirection = new Phaser.Math.Vector2(0, 0);
+  private joystick: VirtualJoystick | null = null;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
-    // Temporary texture – will be replaced by real sprite sheet
     super(scene, x, y, 'player-placeholder');
 
     scene.add.existing(this);
@@ -27,29 +26,32 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.setCollideWorldBounds(true);
     this.setDepth(10);
-    this.setOrigin(0.5, 0.8); // feet closer to bottom for iso feel later
+    this.setOrigin(0.5, 0.9);
+    this.setDisplaySize(64, 64);
 
-    // Scale placeholder to roughly 64 px tall
-    this.setDisplaySize(48, 64);
+    // Physics body around the feet
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    body.setSize(24, 16);
+    body.setOffset(20, 46);
 
-    this.setupInput();
+    this.setupKeyboard();
   }
 
-  private setupInput(): void {
-    if (this.scene.input.keyboard) {
-      this.cursors = this.scene.input.keyboard.createCursorKeys();
-      this.wasd = this.scene.input.keyboard.addKeys({
-        up: Phaser.Input.Keyboard.KeyCodes.W,
-        down: Phaser.Input.Keyboard.KeyCodes.S,
-        left: Phaser.Input.Keyboard.KeyCodes.A,
-        right: Phaser.Input.Keyboard.KeyCodes.D,
-      }) as typeof this.wasd;
-    }
+  private setupKeyboard(): void {
+    if (!this.scene.input.keyboard) return;
+
+    this.cursors = this.scene.input.keyboard.createCursorKeys();
+    this.wasd = this.scene.input.keyboard.addKeys({
+      up: Phaser.Input.Keyboard.KeyCodes.W,
+      down: Phaser.Input.Keyboard.KeyCodes.S,
+      left: Phaser.Input.Keyboard.KeyCodes.A,
+      right: Phaser.Input.Keyboard.KeyCodes.D,
+    }) as typeof this.wasd;
   }
 
-  /** Called from scene to feed virtual joystick / on-screen controls */
-  setTouchDirection(x: number, y: number): void {
-    this.touchDirection.set(x, y).normalize();
+  /** Attach virtual joystick (mobile) */
+  setJoystick(joystick: VirtualJoystick): void {
+    this.joystick = joystick;
   }
 
   update(): void {
@@ -59,7 +61,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     let vx = 0;
     let vy = 0;
 
-    // Keyboard
+    // Keyboard (desktop testing)
     if (this.cursors) {
       if (this.cursors.left.isDown || this.wasd?.left.isDown) vx -= 1;
       if (this.cursors.right.isDown || this.wasd?.right.isDown) vx += 1;
@@ -67,15 +69,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.cursors.down.isDown || this.wasd?.down.isDown) vy += 1;
     }
 
-    // Touch override / addition
-    if (this.touchDirection.length() > 0.1) {
-      vx = this.touchDirection.x;
-      vy = this.touchDirection.y;
+    // Joystick has priority when active (mobile)
+    if (this.joystick && this.joystick.isActive()) {
+      const dir = this.joystick.getDirection();
+      vx = dir.x;
+      vy = dir.y;
     }
 
     if (vx !== 0 || vy !== 0) {
       const len = Math.sqrt(vx * vx + vy * vy);
       body.setVelocity((vx / len) * this.speed, (vy / len) * this.speed);
+
+      // Face movement direction
+      if (vx < -0.15) this.setFlipX(true);
+      else if (vx > 0.15) this.setFlipX(false);
     }
   }
 }
