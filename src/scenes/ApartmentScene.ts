@@ -8,7 +8,7 @@ import { TimeOfDay } from '../types';
 
 /**
  * Starting location – Player's apartment.
- * Fullscreen + pan support.
+ * Fullscreen + pan + improved placeholders.
  */
 export class ApartmentScene extends Phaser.Scene {
   private player!: Player;
@@ -48,7 +48,6 @@ export class ApartmentScene extends Phaser.Scene {
 
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
     this.cameras.main.setBounds(0, 0, 1280, 720);
-    this.cameras.main.setZoom(1);
   }
 
   private createRoom(): void {
@@ -59,16 +58,26 @@ export class ApartmentScene extends Phaser.Scene {
       }
     }
 
-    // Walls
+    // Walls (top)
     for (let x = 0; x < 20; x++) {
       this.add.image(x * 64 + 32, 32, 'wall-tile').setDepth(1);
     }
 
-    // Furniture
-    this.add.image(200, 180, 'furniture-bed').setDepth(5).setOrigin(0.5, 0.8);
-    this.add.image(900, 220, 'furniture-desk').setDepth(5).setOrigin(0.5, 0.8);
-    this.add.image(1100, 400, 'furniture-fridge').setDepth(5).setOrigin(0.5, 0.8);
-    this.add.image(500, 480, 'furniture-couch').setDepth(5).setOrigin(0.5, 0.8);
+    // Rug under living area
+    this.add.image(520, 500, 'furniture-rug').setDepth(2).setOrigin(0.5, 0.5);
+
+    // Furniture layout (inspired by the concept)
+    this.add.image(220, 200, 'furniture-bed').setDepth(5).setOrigin(0.5, 0.85);
+    this.add.image(950, 210, 'furniture-desk').setDepth(5).setOrigin(0.5, 0.9);
+    this.add.image(1120, 420, 'furniture-fridge').setDepth(5).setOrigin(0.5, 0.9);
+    this.add.image(520, 480, 'furniture-couch').setDepth(5).setOrigin(0.5, 0.85);
+
+    // Window on back wall
+    this.add.image(640, 90, 'furniture-window').setDepth(4).setOrigin(0.5, 0.5);
+
+    // Plants
+    this.add.image(80, 380, 'furniture-plant').setDepth(5).setOrigin(0.5, 0.9);
+    this.add.image(1180, 280, 'furniture-plant').setDepth(5).setOrigin(0.5, 0.9);
   }
 
   private createPlayer(): void {
@@ -87,7 +96,6 @@ export class ApartmentScene extends Phaser.Scene {
     this.joystick = new VirtualJoystick(this, 140, this.scale.height - 140);
     this.player.setJoystick(this.joystick);
 
-    // Reposition joystick on resize
     this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
       this.joystick.destroy();
       this.joystick = new VirtualJoystick(this, 140, gameSize.height - 140);
@@ -96,7 +104,6 @@ export class ApartmentScene extends Phaser.Scene {
   }
 
   private createUI(): void {
-    // Top bar
     this.add
       .rectangle(0, 0, 3000, 52, 0x0a0a12, 0.88)
       .setOrigin(0, 0)
@@ -147,7 +154,6 @@ export class ApartmentScene extends Phaser.Scene {
 
     this.buildActivityPanel();
 
-    // Keep UI positioned on resize
     this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
       this.moneyText.setX(gameSize.width - 28);
       activityBtn.setX(gameSize.width / 2);
@@ -260,9 +266,7 @@ export class ApartmentScene extends Phaser.Scene {
   }
 
   private setupCameraPan(): void {
-    // Drag to pan when not using joystick
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      // Ignore if near joystick or UI
       if (pointer.x < 280 && pointer.y > this.scale.height - 280) return;
       if (pointer.y < 60) return;
 
@@ -276,16 +280,12 @@ export class ApartmentScene extends Phaser.Scene {
       if (!this.isDragging) return;
       const dx = this.dragStart.x - pointer.x;
       const dy = this.dragStart.y - pointer.y;
-      this.cameras.main.setScroll(
-        this.cameraStart.x + dx,
-        this.cameraStart.y + dy
-      );
+      this.cameras.main.setScroll(this.cameraStart.x + dx, this.cameraStart.y + dy);
     });
 
     this.input.on('pointerup', () => {
       if (this.isDragging) {
         this.isDragging = false;
-        // Re-enable follow after short delay
         this.time.delayedCall(300, () => {
           if (!this.isDragging) {
             this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
