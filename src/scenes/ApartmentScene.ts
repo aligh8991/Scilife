@@ -8,7 +8,7 @@ import { TimeOfDay } from '../types';
 
 /**
  * Starting location – Player's apartment.
- * Landscape 1280×720 logical resolution.
+ * Fullscreen + pan support.
  */
 export class ApartmentScene extends Phaser.Scene {
   private player!: Player;
@@ -17,21 +17,24 @@ export class ApartmentScene extends Phaser.Scene {
   private inventory!: InventorySystem;
   private activities!: ActivitySystem;
 
-  // UI elements
   private timeText!: Phaser.GameObjects.Text;
   private moneyText!: Phaser.GameObjects.Text;
   private activityPanel!: Phaser.GameObjects.Container;
   private isActivityPanelOpen = false;
 
-  // Lighting overlay for time-of-day
   private lightOverlay!: Phaser.GameObjects.Rectangle;
+
+  // Camera pan
+  private isDragging = false;
+  private dragStart = new Phaser.Math.Vector2();
+  private cameraStart = new Phaser.Math.Vector2();
 
   constructor() {
     super({ key: 'ApartmentScene' });
   }
 
   create(): void {
-    this.timeSystem = new TimeSystem(8); // start at 08:00
+    this.timeSystem = new TimeSystem(8);
     this.inventory = new InventorySystem();
     this.activities = new ActivitySystem();
 
@@ -41,26 +44,27 @@ export class ApartmentScene extends Phaser.Scene {
     this.createUI();
     this.createLighting();
     this.setupInput();
+    this.setupCameraPan();
 
-    // Camera follows player with soft lerp
-    this.cameras.main.startFollow(this.player, true, 0.09, 0.09);
+    this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
     this.cameras.main.setBounds(0, 0, 1280, 720);
+    this.cameras.main.setZoom(1);
   }
 
   private createRoom(): void {
-    // Floor grid
+    // Floor
     for (let x = 0; x < 20; x++) {
       for (let y = 0; y < 12; y++) {
         this.add.image(x * 64 + 32, y * 64 + 32, 'floor-tile').setDepth(0);
       }
     }
 
-    // Simple walls (top)
+    // Walls
     for (let x = 0; x < 20; x++) {
       this.add.image(x * 64 + 32, 32, 'wall-tile').setDepth(1);
     }
 
-    // Furniture (placeholders – will be replaced by pipeline assets)
+    // Furniture
     this.add.image(200, 180, 'furniture-bed').setDepth(5).setOrigin(0.5, 0.8);
     this.add.image(900, 220, 'furniture-desk').setDepth(5).setOrigin(0.5, 0.8);
     this.add.image(1100, 400, 'furniture-fridge').setDepth(5).setOrigin(0.5, 0.8);
@@ -70,31 +74,35 @@ export class ApartmentScene extends Phaser.Scene {
   private createPlayer(): void {
     this.player = new Player(this, 640, 400);
 
-    // Wall collisions
     const wallGroup = this.physics.add.staticGroup();
-    wallGroup.add(this.add.rectangle(640, 48, 1280, 64, 0x000000, 0));   // top
-    wallGroup.add(this.add.rectangle(16, 360, 32, 720, 0x000000, 0));    // left
-    wallGroup.add(this.add.rectangle(1264, 360, 32, 720, 0x000000, 0));  // right
-    wallGroup.add(this.add.rectangle(640, 704, 1280, 32, 0x000000, 0));  // bottom
+    wallGroup.add(this.add.rectangle(640, 48, 1280, 64, 0x000000, 0));
+    wallGroup.add(this.add.rectangle(16, 360, 32, 720, 0x000000, 0));
+    wallGroup.add(this.add.rectangle(1264, 360, 32, 720, 0x000000, 0));
+    wallGroup.add(this.add.rectangle(640, 704, 1280, 32, 0x000000, 0));
 
     this.physics.add.collider(this.player, wallGroup);
   }
 
   private createJoystick(): void {
-    // Positioned bottom-left for landscape mobile
-    this.joystick = new VirtualJoystick(this, 140, 580);
+    this.joystick = new VirtualJoystick(this, 140, this.scale.height - 140);
     this.player.setJoystick(this.joystick);
+
+    // Reposition joystick on resize
+    this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
+      this.joystick.destroy();
+      this.joystick = new VirtualJoystick(this, 140, gameSize.height - 140);
+      this.player.setJoystick(this.joystick);
+    });
   }
 
   private createUI(): void {
-    // Top bar background
+    // Top bar
     this.add
-      .rectangle(0, 0, 1280, 52, 0x0a0a12, 0.88)
+      .rectangle(0, 0, 3000, 52, 0x0a0a12, 0.88)
       .setOrigin(0, 0)
       .setScrollFactor(0)
       .setDepth(100);
 
-    // Time display
     this.timeText = this.add
       .text(28, 14, '08:00  DAY', {
         fontFamily: 'system-ui, sans-serif',
@@ -105,9 +113,8 @@ export class ApartmentScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(101);
 
-    // Money
     this.moneyText = this.add
-      .text(1252, 14, '¥ 150', {
+      .text(this.scale.width - 28, 14, '¥ 150', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '22px',
         color: '#00ff9f',
@@ -117,9 +124,8 @@ export class ApartmentScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(101);
 
-    // Activity button
     const activityBtn = this.add
-      .text(640, 12, '[ ACTIVITIES ]', {
+      .text(this.scale.width / 2, 12, '[ ACTIVITIES ]', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '20px',
         color: '#ff00aa',
@@ -133,14 +139,20 @@ export class ApartmentScene extends Phaser.Scene {
 
     activityBtn.on('pointerdown', () => this.toggleActivityPanel());
 
-    // Activity panel (hidden by default)
     this.activityPanel = this.add
-      .container(640, 360)
+      .container(this.scale.width / 2, this.scale.height / 2)
       .setScrollFactor(0)
       .setDepth(110)
       .setVisible(false);
 
     this.buildActivityPanel();
+
+    // Keep UI positioned on resize
+    this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
+      this.moneyText.setX(gameSize.width - 28);
+      activityBtn.setX(gameSize.width / 2);
+      this.activityPanel.setPosition(gameSize.width / 2, gameSize.height / 2);
+    });
   }
 
   private buildActivityPanel(): void {
@@ -194,12 +206,8 @@ export class ApartmentScene extends Phaser.Scene {
   private toggleActivityPanel(): void {
     this.isActivityPanelOpen = !this.isActivityPanelOpen;
     this.activityPanel.setVisible(this.isActivityPanelOpen);
-
-    if (this.isActivityPanelOpen) {
-      this.timeSystem.pause();
-    } else {
-      this.timeSystem.resume();
-    }
+    if (this.isActivityPanelOpen) this.timeSystem.pause();
+    else this.timeSystem.resume();
   }
 
   private startActivity(id: string): void {
@@ -209,7 +217,7 @@ export class ApartmentScene extends Phaser.Scene {
     this.toggleActivityPanel();
 
     const msg = this.add
-      .text(640, 360, `Started: ${act.name}\n(+${act.durationMinutes} min)`, {
+      .text(this.scale.width / 2, this.scale.height / 2, `Started: ${act.name}\n(+${act.durationMinutes} min)`, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '28px',
         color: '#00ff9f',
@@ -227,7 +235,8 @@ export class ApartmentScene extends Phaser.Scene {
 
   private createLighting(): void {
     this.lightOverlay = this.add
-      .rectangle(640, 360, 1280, 720, 0x000000, 0)
+      .rectangle(0, 0, 3000, 2000, 0x000000, 0)
+      .setOrigin(0)
       .setScrollFactor(0)
       .setDepth(50);
   }
@@ -240,7 +249,6 @@ export class ApartmentScene extends Phaser.Scene {
       night: { color: 0x112244, alpha: 0.45 },
       lateNight: { color: 0x0a0a22, alpha: 0.55 },
     };
-
     const p = presets[timeOfDay];
     this.lightOverlay.setFillStyle(p.color, p.alpha);
   }
@@ -248,6 +256,42 @@ export class ApartmentScene extends Phaser.Scene {
   private setupInput(): void {
     this.input.keyboard?.on('keydown-ESC', () => {
       if (this.isActivityPanelOpen) this.toggleActivityPanel();
+    });
+  }
+
+  private setupCameraPan(): void {
+    // Drag to pan when not using joystick
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      // Ignore if near joystick or UI
+      if (pointer.x < 280 && pointer.y > this.scale.height - 280) return;
+      if (pointer.y < 60) return;
+
+      this.isDragging = true;
+      this.dragStart.set(pointer.x, pointer.y);
+      this.cameraStart.set(this.cameras.main.scrollX, this.cameras.main.scrollY);
+      this.cameras.main.stopFollow();
+    });
+
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!this.isDragging) return;
+      const dx = this.dragStart.x - pointer.x;
+      const dy = this.dragStart.y - pointer.y;
+      this.cameras.main.setScroll(
+        this.cameraStart.x + dx,
+        this.cameraStart.y + dy
+      );
+    });
+
+    this.input.on('pointerup', () => {
+      if (this.isDragging) {
+        this.isDragging = false;
+        // Re-enable follow after short delay
+        this.time.delayedCall(300, () => {
+          if (!this.isDragging) {
+            this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
+          }
+        });
+      }
     });
   }
 
