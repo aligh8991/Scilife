@@ -10,18 +10,12 @@ export class Game extends Phaser.Game {
       parent: 'game-container',
       backgroundColor: '#0a0a12',
       scale: {
-        mode: Phaser.Scale.FIT,
+        mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
         width: 1280,
         height: 720,
-        min: {
-          width: 640,
-          height: 360,
-        },
-        max: {
-          width: 1920,
-          height: 1080,
-        },
+        min: { width: 640, height: 360 },
+        max: { width: 2560, height: 1440 },
       },
       physics: {
         default: 'arcade',
